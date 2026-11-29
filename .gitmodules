@@ -1,0 +1,3 @@
+[submodule "lib/syncro"]
+	path = lib/syncro
+	url = https://github.com/karolangrys/syncro.git

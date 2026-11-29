@@ -1,0 +1,15 @@
+**/.git
+**/.vs
+**/.idea
+**/.vscode
+**/.claude
+**/bin
+**/obj
+**/node_modules
+**/dist
+**/.pnpm-store
+**/TestResults
+tests/
+*.md
+.env
+.env.*

@@ -1,0 +1,10 @@
+<Project>
+  <Import Project="$(MSBuildThisFileDirectory)lib/syncro/Syncro.Submodule.props" />
+
+  <PropertyGroup>
+    <SyncroPlatformRoot>$(MSBuildThisFileDirectory)</SyncroPlatformRoot>
+    <SyncroPlatformAbstractionsProject>$(SyncroPlatformRoot)src\SyncroPlatform.Abstractions\SyncroPlatform.Abstractions.csproj</SyncroPlatformAbstractionsProject>
+    <SyncroPlatformServerProject>$(SyncroPlatformRoot)src\SyncroPlatform.Server\SyncroPlatform.Server.csproj</SyncroPlatformServerProject>
+    <SyncroPlatformDemoGameProject>$(SyncroPlatformRoot)src\SyncroPlatform.Games.Demo\SyncroPlatform.Games.Demo.csproj</SyncroPlatformDemoGameProject>
+  </PropertyGroup>
+</Project>

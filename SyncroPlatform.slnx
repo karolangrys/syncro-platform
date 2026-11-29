@@ -1,0 +1,18 @@
+<Solution>
+  <Folder Name="/lib/syncro/">
+    <Project Path="lib/syncro/src/Syncro.Abstractions/Syncro.Abstractions.csproj" />
+    <Project Path="lib/syncro/src/Syncro.Server/Syncro.Server.csproj" />
+    <Project Path="lib/syncro/src/Syncro.Persistence.Redis/Syncro.Persistence.Redis.csproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/SyncroPlatform.Abstractions/SyncroPlatform.Abstractions.csproj" />
+    <Project Path="src/SyncroPlatform.Server/SyncroPlatform.Server.csproj" />
+    <Project Path="src/SyncroPlatform.Games.Demo/SyncroPlatform.Games.Demo.csproj" />
+  </Folder>
+  <Folder Name="/apps/">
+    <Project Path="apps/SyncroPlatform.Host/SyncroPlatform.Host.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/SyncroPlatform.Tests/SyncroPlatform.Tests.csproj" />
+  </Folder>
+</Solution>

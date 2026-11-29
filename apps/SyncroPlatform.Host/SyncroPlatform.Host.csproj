@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <ProjectReference Include="$(SyncroPlatformServerProject)" />
+    <ProjectReference Include="$(SyncroPlatformDemoGameProject)" />
+  </ItemGroup>
+</Project>

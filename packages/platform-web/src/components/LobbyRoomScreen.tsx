@@ -1,0 +1,682 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Check,
+  Crown,
+  LogOut,
+  Play,
+  RefreshCw,
+  Repeat,
+  Settings2,
+  Share2,
+  ShieldAlert,
+  Trophy,
+  UserMinus,
+  Users,
+  X,
+} from "lucide-react";
+import { LobbyPlayerRoles } from "@syncro/client";
+import { useSyncro } from "@syncro/react";
+import { CountdownScreen } from "@syncro/ui";
+import { usePlatformRoom } from "../hooks/use-platform-room.js";
+import { usePreferencesStore } from "../store/preferences-store.js";
+import { platformSfx } from "../sfx.js";
+import { pt } from "../i18n.js";
+import type { PlatformGameDefinition, PlatformLocale } from "../types.js";
+import { AvatarBadge } from "./AvatarBadge.js";
+import {
+  ChatPanel,
+  FloatingReactionsOverlay,
+  MobileChatDrawer,
+  QuickReactionBar,
+} from "./RoomChatAndReactions.js";
+
+export interface LobbyRoomScreenProps {
+  lobbyId: string;
+  games: PlatformGameDefinition[];
+  locale: PlatformLocale;
+  onExitToHome: () => void;
+}
+
+export function LobbyRoomScreen({
+  lobbyId,
+  games,
+  locale,
+  onExitToHome,
+}: LobbyRoomScreenProps) {
+  const syncro = useSyncro();
+  const room = usePlatformRoom(games);
+  const soundMuted = usePreferencesStore((s) => s.soundMuted);
+
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [gamePickerOpen, setGamePickerOpen] = useState(false);
+  const [countdownActive, setCountdownActive] = useState(false);
+  const prevGameIdRef = useRef<string | null>(null);
+  const prevFinishedIdRef = useRef<string | null>(null);
+  const prevPlayerCountRef = useRef<number>(syncro.players.length);
+
+  // Play join sound when new player enters
+  useEffect(() => {
+    if (syncro.players.length > prevPlayerCountRef.current && prevPlayerCountRef.current > 0) {
+      platformSfx.join(soundMuted);
+    }
+    prevPlayerCountRef.current = syncro.players.length;
+  }, [syncro.players.length, soundMuted]);
+
+  // Trigger short 3-2-1 countdown overlay when a new activeGame starts
+  useEffect(() => {
+    const activeId = syncro.activeGame?.gameId ?? null;
+    if (activeId && activeId !== prevGameIdRef.current) {
+      prevGameIdRef.current = activeId;
+      setCountdownActive(true);
+      platformSfx.countdownTick(soundMuted, false);
+    } else if (!activeId) {
+      prevGameIdRef.current = null;
+      setCountdownActive(false);
+    }
+  }, [syncro.activeGame?.gameId, soundMuted]);
+
+  // Play victory sound when round finishes
+  useEffect(() => {
+    if (
+      syncro.lastFinishedGameId &&
+      syncro.lastFinishedGameId !== prevFinishedIdRef.current
+    ) {
+      prevFinishedIdRef.current = syncro.lastFinishedGameId;
+      platformSfx.victory(soundMuted);
+    }
+  }, [syncro.lastFinishedGameId, soundMuted]);
+
+  // Auto-reconnect on F5 if store has lobbyId
+  useEffect(() => {
+    if (
+      syncro.connectionStatus === "disconnected" &&
+      syncro.lobbyId === lobbyId
+    ) {
+      syncro.reconnectLobby().catch(() => {});
+    }
+  }, [lobbyId, syncro]);
+
+  const currentPlayer = useMemo(
+    () => syncro.players.find((p) => p.playerId === syncro.playerId) ?? null,
+    [syncro.players, syncro.playerId],
+  );
+  const isHost = Boolean(currentPlayer?.isHost);
+  const isSpectator = currentPlayer?.role === LobbyPlayerRoles.Spectating;
+
+  const activeOrSelectedType =
+    syncro.activeGame?.gameType ?? room.selectedGameType ?? games[0]?.gameType ?? "";
+
+  const currentGameDef = useMemo(
+    () => games.find((g) => g.gameType === activeOrSelectedType) ?? games[0],
+    [games, activeOrSelectedType],
+  );
+
+  const mergedConfig = useMemo(() => {
+    if (!currentGameDef) return {};
+    return {
+      ...(currentGameDef.defaultConfig as Record<string, unknown>),
+      ...(room.draftConfig ?? {}),
+    };
+  }, [currentGameDef, room.draftConfig]);
+
+  const inviteUrl = useMemo(() => {
+    if (typeof window === "undefined" || !syncro.inviteCode) return "";
+    return `${window.location.origin}/join/${syncro.inviteCode}`;
+  }, [syncro.inviteCode]);
+
+  const handleCopyLink = async () => {
+    if (!inviteUrl) return;
+    if (navigator.share && /Mobi|Android/i.test(navigator.userAgent)) {
+      try {
+        await navigator.share({ url: inviteUrl, title: "Syncro" });
+        return;
+      } catch {
+        // Fallback to clipboard
+      }
+    }
+    await navigator.clipboard.writeText(inviteUrl);
+    setCopiedLink(true);
+    setTimeout(() => setCopiedLink(false), 2000);
+  };
+
+  const handleLeave = async () => {
+    await syncro.leaveLobby();
+    onExitToHome();
+  };
+
+  const handleStartGame = async () => {
+    if (!currentGameDef) return;
+    syncro.clearFinishedResult();
+    await syncro.startGame(currentGameDef.gameType, JSON.stringify(mergedConfig));
+  };
+
+  const handleSwitchGame = async (nextGame: PlatformGameDefinition) => {
+    await room.updateSelection(
+      nextGame.gameType,
+      nextGame.defaultConfig as Record<string, unknown>,
+    );
+    setGamePickerOpen(false);
+    syncro.clearFinishedResult();
+  };
+
+  const handleConfigChange = (nextConfig: Record<string, unknown>) => {
+    if (!currentGameDef || !isHost) return;
+    room.updateSelection(currentGameDef.gameType, nextConfig).catch(() => {});
+  };
+
+  const handleSendGameAction = async (actionType: string, payload?: unknown) => {
+    if (!syncro.activeGame) return null;
+    const serialized = payload === undefined ? undefined : JSON.stringify(payload);
+    return await syncro.sendAction(actionType, serialized);
+  };
+
+  const playerCountValid = currentGameDef
+    ? syncro.players.length >= currentGameDef.minPlayers &&
+      syncro.players.length <= currentGameDef.maxPlayers
+    : false;
+
+  // Determine active view phase
+  const isInGame = Boolean(syncro.activeGame);
+  const isShowingResults = !isInGame && Boolean(syncro.lastFinishedGameId);
+
+  const finishedGameType = useMemo(() => {
+    if (!syncro.lastFinishedGameId) return currentGameDef?.gameType;
+    const found = syncro.games.find((g) => g.gameId === syncro.lastFinishedGameId);
+    return found?.gameType ?? currentGameDef?.gameType;
+  }, [syncro.lastFinishedGameId, syncro.games, currentGameDef]);
+
+  const finishedGameDef = useMemo(
+    () => games.find((g) => g.gameType === finishedGameType) ?? currentGameDef,
+    [games, finishedGameType, currentGameDef],
+  );
+
+  const leaderboardEntries = useMemo(() => {
+    if (!finishedGameDef?.extractLeaderboard || !syncro.lastFinishedPublicState) {
+      return [];
+    }
+    try {
+      return finishedGameDef.extractLeaderboard(syncro.lastFinishedPublicState);
+    } catch {
+      return [];
+    }
+  }, [finishedGameDef, syncro.lastFinishedPublicState]);
+
+  if (countdownActive && isInGame) {
+    return (
+      <div className="mx-auto flex min-h-[75vh] max-w-xl items-center justify-center px-4">
+        <CountdownScreen
+          seconds={3}
+          onComplete={() => {
+            platformSfx.countdownTick(soundMuted, true);
+            setCountdownActive(false);
+          }}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-6xl px-4 py-6 pb-24 lg:pb-10">
+      <FloatingReactionsOverlay reactions={room.floatingReactions} />
+
+      {/* Top Room Bar */}
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/90 px-4 py-3">
+        <div className="flex flex-wrap items-center gap-3">
+          {syncro.inviteCode && (
+            <div className="flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-950 px-3 py-1.5">
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                {pt(locale, "roomCodeLabel")}:
+              </span>
+              <span className="font-mono text-base font-extrabold tracking-widest text-indigo-400">
+                {syncro.inviteCode}
+              </span>
+            </div>
+          )}
+
+          {syncro.inviteCode && (
+            <button
+              type="button"
+              onClick={handleCopyLink}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600/20 px-3.5 py-2 text-xs font-bold text-indigo-300 transition hover:bg-indigo-600/30"
+            >
+              {copiedLink ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-emerald-400" />
+                  {pt(locale, "copiedLink")}
+                </>
+              ) : (
+                <>
+                  <Share2 className="h-3.5 w-3.5" />
+                  {pt(locale, "copyInviteLink")}
+                </>
+              )}
+            </button>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2">
+          {isInGame && isHost && syncro.activeGame && (
+            <button
+              type="button"
+              onClick={() => syncro.abortGame(syncro.activeGame!.gameId)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-bold text-amber-300 hover:bg-amber-500/20"
+            >
+              <ShieldAlert className="h-3.5 w-3.5" />
+              {pt(locale, "abortMatchBtn")}
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={handleLeave}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/80 px-3 py-2 text-xs font-semibold text-slate-300 hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-300"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            {pt(locale, "leaveRoom")}
+          </button>
+        </div>
+      </div>
+
+      {syncro.lastError && (
+        <div className="mb-5 flex items-center justify-between rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-sm text-rose-300">
+          <span>{syncro.lastError}</span>
+          <button
+            type="button"
+            onClick={syncro.clearError}
+            className="rounded p-1 hover:bg-rose-500/20"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Main Layout: Stage + Desktop Chat Sidebar */}
+      <div className="grid gap-6 lg:grid-cols-12">
+        <div className="space-y-6 lg:col-span-8">
+          {/* PHASE 1: IN-GAME */}
+          {isInGame && currentGameDef && (
+            <div className="space-y-4">
+              {isSpectator && (
+                <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm font-medium text-amber-200">
+                  👀 {pt(locale, "spectatorBanner")}
+                </div>
+              )}
+
+              <div className="rounded-3xl border border-slate-800 bg-slate-900/90 p-4 sm:p-6">
+                <currentGameDef.Component
+                  publicState={syncro.publicState}
+                  privateState={syncro.privateState}
+                  config={mergedConfig}
+                  players={syncro.players}
+                  playerCosmetics={room.playerCosmetics}
+                  playerId={syncro.playerId}
+                  isHost={isHost}
+                  isSpectator={isSpectator}
+                  locale={locale}
+                  sendAction={handleSendGameAction}
+                />
+              </div>
+
+              <QuickReactionBar onSendReaction={room.sendReaction} />
+            </div>
+          )}
+
+          {/* PHASE 2: FINISHED RESULTS */}
+          {isShowingResults && (
+            <div className="space-y-5 rounded-3xl border border-slate-800 bg-slate-900/90 p-6 sm:p-8">
+              <div className="flex flex-col items-center text-center">
+                <div className="mb-3 flex h-16 w-16 items-center justify-center rounded-2xl bg-amber-500/20 text-amber-400">
+                  <Trophy className="h-9 w-9" />
+                </div>
+                <h2 className="text-2xl font-extrabold text-white">
+                  {pt(locale, "resultsTitle")}
+                </h2>
+                {leaderboardEntries[0] && (
+                  <p className="mt-1 text-base font-semibold text-amber-300">
+                    🏆 {pt(locale, "winnerLabel")} {leaderboardEntries[0].userName} ({leaderboardEntries[0].score})
+                  </p>
+                )}
+              </div>
+
+              {leaderboardEntries.length > 0 && (
+                <div className="space-y-2.5">
+                  {leaderboardEntries.map((item, idx) => (
+                    <div
+                      key={item.playerId}
+                      className={`flex items-center justify-between rounded-2xl border px-4 py-3 ${
+                        idx === 0
+                          ? "border-amber-500/40 bg-amber-500/10"
+                          : "border-slate-800 bg-slate-950/60"
+                      }`}
+                    >
+                      <div className="flex items-center gap-3">
+                        <span className="w-6 text-center text-lg font-extrabold text-slate-400">
+                          #{idx + 1}
+                        </span>
+                        <AvatarBadge
+                          cosmetics={room.playerCosmetics[item.playerId]}
+                          fallbackName={item.userName}
+                          size="sm"
+                        />
+                        <div>
+                          <div className="font-bold text-white">{item.userName}</div>
+                          {item.detail && (
+                            <div className="text-xs text-slate-400">{item.detail}</div>
+                          )}
+                        </div>
+                      </div>
+                      <span className="text-xl font-extrabold text-indigo-400">
+                        {item.score}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <QuickReactionBar onSendReaction={room.sendReaction} />
+
+              {isHost ? (
+                <div className="flex flex-col gap-3 pt-2 sm:flex-row">
+                  <button
+                    type="button"
+                    onClick={handleStartGame}
+                    className="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-indigo-600 px-5 py-3.5 text-base font-bold text-white shadow-lg shadow-indigo-600/25 hover:bg-indigo-500"
+                  >
+                    <RefreshCw className="h-5 w-5" />
+                    {pt(locale, "playAgainBtn")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      syncro.clearFinishedResult();
+                      setGamePickerOpen(true);
+                    }}
+                    className="flex flex-1 items-center justify-center gap-2 rounded-2xl border border-slate-700 bg-slate-800 px-5 py-3.5 text-base font-bold text-slate-100 hover:bg-slate-700"
+                  >
+                    <Repeat className="h-5 w-5" />
+                    {pt(locale, "switchGameInLobbyBtn")}
+                  </button>
+                </div>
+              ) : (
+                <div className="flex flex-col items-center gap-2 pt-2">
+                  <p className="text-sm text-slate-400">
+                    {pt(locale, "waitingForHostNext")}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => syncro.clearFinishedResult()}
+                    className="rounded-xl border border-slate-700 px-4 py-2 text-xs font-semibold text-slate-300 hover:bg-slate-800"
+                  >
+                    {pt(locale, "switchGameInLobbyBtn")}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* PHASE 3: WAITING ROOM LOBBY */}
+          {!isInGame && !isShowingResults && currentGameDef && (
+            <div className="space-y-6">
+              {/* Selected Game & Settings Card */}
+              <div className="rounded-3xl border border-slate-800 bg-slate-900/90 p-6">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div className="flex items-start gap-4">
+                    <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-indigo-500/30 bg-indigo-500/15 text-4xl">
+                      {currentGameDef.emojiIcon}
+                    </span>
+                    <div>
+                      <span className="text-xs font-bold uppercase tracking-wider text-indigo-400">
+                        {pt(locale, "selectedGameHeader")}
+                      </span>
+                      <h2 className="text-2xl font-extrabold text-white">
+                        {currentGameDef.translations[locale].title}
+                      </h2>
+                      <p className="mt-1 text-sm text-slate-400">
+                        {currentGameDef.translations[locale].description}
+                      </p>
+                    </div>
+                  </div>
+
+                  {isHost && games.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setGamePickerOpen(true)}
+                      className="inline-flex items-center gap-2 rounded-xl border border-indigo-500/40 bg-indigo-500/15 px-4 py-2.5 text-sm font-bold text-indigo-300 transition hover:bg-indigo-500/25"
+                    >
+                      <Repeat className="h-4 w-4" />
+                      {pt(locale, "changeGameBtn")}
+                    </button>
+                  )}
+                </div>
+
+                {currentGameDef.ConfigPanel && (
+                  <div className="mt-6 rounded-2xl border border-slate-800 bg-slate-950/60 p-4">
+                    <div className="mb-3 flex items-center justify-between">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-300">
+                        <Settings2 className="h-4 w-4 text-indigo-400" />
+                        {pt(locale, "gameSettingsHeader")}
+                      </span>
+                      {!isHost && (
+                        <span className="text-xs text-slate-500">
+                          {pt(locale, "hostEditingHint")}
+                        </span>
+                      )}
+                    </div>
+                    <currentGameDef.ConfigPanel
+                      config={mergedConfig}
+                      canEdit={isHost}
+                      locale={locale}
+                      onChange={handleConfigChange}
+                    />
+                  </div>
+                )}
+
+                {/* Ready & Start Controls */}
+                <div className="mt-6 flex flex-col gap-3 sm:flex-row">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      platformSfx.ready(soundMuted);
+                      syncro.toggleReady(!currentPlayer?.isReady);
+                    }}
+                    className={`flex-1 rounded-2xl px-5 py-3.5 text-base font-bold transition ${
+                      currentPlayer?.isReady
+                        ? "border border-emerald-500/40 bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30"
+                        : "border border-slate-700 bg-slate-800 text-white hover:bg-slate-700"
+                    }`}
+                  >
+                    {currentPlayer?.isReady ? `✓ ${pt(locale, "unreadyBtn")}` : pt(locale, "readyBtn")}
+                  </button>
+
+                  {isHost && (
+                    <button
+                      type="button"
+                      disabled={!playerCountValid}
+                      onClick={handleStartGame}
+                      className="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-indigo-600 px-6 py-3.5 text-base font-extrabold text-white shadow-lg shadow-indigo-600/25 transition hover:bg-indigo-500 disabled:opacity-40"
+                    >
+                      <Play className="h-5 w-5 fill-current" />
+                      {pt(locale, "startGameBtn")}
+                    </button>
+                  )}
+                </div>
+
+                {!playerCountValid && (
+                  <p className="mt-2.5 text-center text-xs text-amber-300">
+                    {pt(locale, "needMorePlayers", {
+                      min: currentGameDef.minPlayers,
+                      max: currentGameDef.maxPlayers,
+                      current: syncro.players.length,
+                    })}
+                  </p>
+                )}
+              </div>
+
+              {/* Players List with Host Transfer & Kick */}
+              <div className="rounded-3xl border border-slate-800 bg-slate-900/90 p-6">
+                <div className="mb-4 flex items-center justify-between">
+                  <h3 className="inline-flex items-center gap-2 text-lg font-bold text-white">
+                    <Users className="h-5 w-5 text-indigo-400" />
+                    {pt(locale, "playersHeader")} ({syncro.players.length}/{currentGameDef.maxPlayers})
+                  </h3>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {syncro.players.map((p) => {
+                    const isMe = p.playerId === syncro.playerId;
+                    return (
+                      <div
+                        key={p.playerId}
+                        className={`flex items-center justify-between rounded-2xl border p-3.5 ${
+                          isMe
+                            ? "border-indigo-500/40 bg-indigo-950/20"
+                            : "border-slate-800 bg-slate-950/60"
+                        }`}
+                      >
+                        <div className="flex min-w-0 items-center gap-3">
+                          <AvatarBadge
+                            cosmetics={room.playerCosmetics[p.playerId]}
+                            fallbackName={p.userName}
+                            size="md"
+                          />
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="truncate font-bold text-white">
+                                {p.userName ?? p.playerId.slice(0, 6)}
+                              </span>
+                              {p.isHost && (
+                                <span title={pt(locale, "hostBadge")} className="inline-flex shrink-0">
+                                  <Crown className="h-4 w-4 text-amber-400" />
+                                </span>
+                              )}
+                              {isMe && (
+                                <span className="rounded bg-indigo-500/20 px-1.5 py-0.5 text-[10px] font-bold uppercase text-indigo-300">
+                                  {pt(locale, "youBadge")}
+                                </span>
+                              )}
+                            </div>
+                            <span
+                              className={`text-xs font-semibold ${
+                                p.isReady ? "text-emerald-400" : "text-slate-500"
+                              }`}
+                            >
+                              {p.isReady ? `● ${pt(locale, "readyBadge")}` : `○ ${pt(locale, "notReadyBadge")}`}
+                            </span>
+                          </div>
+                        </div>
+
+                        {isHost && !isMe && (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => syncro.transferOwnership(p.playerId)}
+                              title={pt(locale, "makeHostTitle")}
+                              className="rounded-lg p-2 text-slate-400 transition hover:bg-amber-500/15 hover:text-amber-300"
+                            >
+                              <Crown className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => syncro.kickPlayer(p.playerId)}
+                              title={pt(locale, "kickPlayerTitle")}
+                              className="rounded-lg p-2 text-slate-400 transition hover:bg-rose-500/15 hover:text-rose-400"
+                            >
+                              <UserMinus className="h-4 w-4" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <QuickReactionBar onSendReaction={room.sendReaction} />
+            </div>
+          )}
+        </div>
+
+        {/* Desktop Chat Sidebar */}
+        <div className="hidden lg:col-span-4 lg:block">
+          <div className="sticky top-24">
+            <ChatPanel
+              locale={locale}
+              currentPlayerId={syncro.playerId}
+              playerCosmetics={room.playerCosmetics}
+              messages={room.chatMessages}
+              onSendChat={room.sendChat}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Mobile Floating Chat Button + Drawer */}
+      <MobileChatDrawer
+        open={room.isChatOpenMobile}
+        unreadCount={room.unreadChatCount}
+        locale={locale}
+        currentPlayerId={syncro.playerId}
+        playerCosmetics={room.playerCosmetics}
+        messages={room.chatMessages}
+        onOpen={room.openMobileChat}
+        onSendChat={room.sendChat}
+      />
+
+      {/* Switch Game Modal */}
+      {gamePickerOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+          <div className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-slate-800 bg-slate-900 p-6 text-white shadow-2xl">
+            <div className="mb-5 flex items-center justify-between">
+              <h3 className="text-xl font-bold">{pt(locale, "chooseGameModalTitle")}</h3>
+              <button
+                type="button"
+                onClick={() => setGamePickerOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              {games.map((g) => {
+                const isSelected = g.gameType === currentGameDef?.gameType;
+                return (
+                  <button
+                    key={g.gameType}
+                    type="button"
+                    onClick={() => handleSwitchGame(g)}
+                    className={`flex items-start gap-3.5 rounded-2xl border p-4 text-left transition ${
+                      isSelected
+                        ? "border-indigo-500 bg-indigo-500/15"
+                        : "border-slate-800 bg-slate-950/60 hover:border-slate-700"
+                    }`}
+                  >
+                    <span className="text-3xl">{g.emojiIcon}</span>
+                    <div className="flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-white">
+                          {g.translations[locale].title}
+                        </span>
+                        {isSelected && (
+                          <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-bold uppercase">
+                            {pt(locale, "selectedBadge")}
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-1 text-xs text-slate-400">
+                        {g.translations[locale].tagline}
+                      </p>
+                      <p className="mt-1.5 text-[11px] font-medium text-slate-500">
+                        {pt(locale, "playersRange", { min: g.minPlayers, max: g.maxPlayers })} • {g.estimatedMinutes}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

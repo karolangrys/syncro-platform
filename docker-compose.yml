@@ -1,0 +1,29 @@
+services:
+  redis:
+    image: redis:8.4.2-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  server:
+    build:
+      context: .
+      dockerfile: apps/SyncroPlatform.Host/Dockerfile
+    environment:
+      Redis__ConnectionString: "redis:6379"
+      Jwt__Key: "syncro-platform-dev-secret-min-32-chars!!"
+      Shard__InstanceId: "platform-main"
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    ports:
+      - "5002:80"
+    depends_on:
+      - server

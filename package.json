@@ -1,0 +1,13 @@
+{
+  "name": "syncro-platform-workspace",
+  "private": true,
+  "scripts": {
+    "dev": "pnpm --filter @syncro/platform-app dev",
+    "build": "pnpm --filter @syncro/client build && pnpm --filter @syncro/react build && pnpm --filter @syncro/ui build && pnpm --filter @syncro/platform-web build && pnpm --filter @syncro/platform-app build",
+    "build:packages": "pnpm --filter @syncro/client build && pnpm --filter @syncro/react build && pnpm --filter @syncro/ui build && pnpm --filter @syncro/platform-web build"
+  },
+  "devDependencies": {
+    "typescript": "^5.4.5"
+  },
+  "packageManager": "pnpm@9.0.0"
+}
