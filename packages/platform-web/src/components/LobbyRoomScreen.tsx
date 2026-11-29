@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
+  Copy,
   Crown,
+  Eye,
+  EyeOff,
+  Lock,
   LogOut,
   Play,
   RefreshCw,
@@ -48,6 +52,8 @@ export function LobbyRoomScreen({
   const soundMuted = usePreferencesStore((s) => s.soundMuted);
 
   const [copiedLink, setCopiedLink] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [revealCode, setRevealCode] = useState(false);
   const [gamePickerOpen, setGamePickerOpen] = useState(false);
   const [countdownSeconds, setCountdownSeconds] = useState<number | null>(null);
   const prevGameIdRef = useRef<string | null>(syncro.activeGame?.gameId ?? null);
@@ -141,6 +147,13 @@ export function LobbyRoomScreen({
   const isHost = Boolean(currentPlayer?.isHost);
   const isSpectator = currentPlayer?.role === LobbyPlayerRoles.Spectating;
 
+  // Auto-rehide invite code when game starts or if host changes
+  useEffect(() => {
+    if (!isHost || syncro.activeGame) {
+      setRevealCode(false);
+    }
+  }, [isHost, syncro.activeGame]);
+
   const activeOrSelectedType =
     syncro.activeGame?.gameType ?? room.selectedGameType ?? games[0]?.gameType ?? "";
 
@@ -175,6 +188,13 @@ export function LobbyRoomScreen({
     await navigator.clipboard.writeText(inviteUrl);
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 2000);
+  };
+
+  const handleCopyCode = async () => {
+    if (!syncro.inviteCode) return;
+    await navigator.clipboard.writeText(syncro.inviteCode);
+    setCopiedCode(true);
+    setTimeout(() => setCopiedCode(false), 2000);
   };
 
   const handleLeave = async () => {
@@ -256,38 +276,70 @@ export function LobbyRoomScreen({
     <div className="mx-auto max-w-6xl px-4 py-6 pb-24 lg:pb-10">
       <FloatingReactionsOverlay reactions={room.floatingReactions} />
 
-      {/* Top Room Bar */}
+      {/* Top Room Bar (Streamer-Safe: hidden code for host, zero code/ID UI for guests!) */}
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/90 px-4 py-3">
-        <div className="flex flex-wrap items-center gap-3">
-          {syncro.inviteCode && (
-            <div className="flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-950 px-3 py-1.5">
-              <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                {pt(locale, "roomCodeLabel")}:
-              </span>
-              <span className="font-mono text-base font-extrabold tracking-widest text-indigo-400">
-                {syncro.inviteCode}
-              </span>
-            </div>
-          )}
+        <div className="flex flex-wrap items-center gap-2.5">
+          {isHost && syncro.inviteCode ? (
+            <>
+              <div className="flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-950 px-3 py-1.5">
+                <Lock className="h-3.5 w-3.5 text-emerald-400" />
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  {pt(locale, "roomCodeLabel")}:
+                </span>
+                <span className="font-mono text-sm font-extrabold tracking-widest text-indigo-300">
+                  {revealCode ? syncro.inviteCode : "••••••"}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setRevealCode((v) => !v)}
+                  title={revealCode ? pt(locale, "hideCodeTitle") : pt(locale, "showCodeTitle")}
+                  className="ml-0.5 rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+                >
+                  {revealCode ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                </button>
+              </div>
 
-          {syncro.inviteCode && (
-            <button
-              type="button"
-              onClick={handleCopyLink}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600/20 px-3.5 py-2 text-xs font-bold text-indigo-300 transition hover:bg-indigo-600/30"
-            >
-              {copiedLink ? (
-                <>
-                  <Check className="h-3.5 w-3.5 text-emerald-400" />
-                  {pt(locale, "copiedLink")}
-                </>
-              ) : (
-                <>
-                  <Share2 className="h-3.5 w-3.5" />
-                  {pt(locale, "copyInviteLink")}
-                </>
-              )}
-            </button>
+              <button
+                type="button"
+                onClick={handleCopyLink}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600/20 px-3.5 py-2 text-xs font-bold text-indigo-300 transition hover:bg-indigo-600/30"
+              >
+                {copiedLink ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-emerald-400" />
+                    {pt(locale, "copiedLink")}
+                  </>
+                ) : (
+                  <>
+                    <Share2 className="h-3.5 w-3.5" />
+                    {pt(locale, "copyInviteLink")}
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleCopyCode}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/80 px-3 py-2 text-xs font-bold text-slate-300 transition hover:bg-slate-800 hover:text-white"
+              >
+                {copiedCode ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-emerald-400" />
+                    {pt(locale, "copiedCode")}
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5" />
+                    {pt(locale, "copyCode")}
+                  </>
+                )}
+              </button>
+            </>
+          ) : (
+            <div className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-1.5 text-xs font-bold text-emerald-300">
+              <Lock className="h-3.5 w-3.5" />
+              <span>{pt(locale, "privateRoomBadge")}</span>
+            </div>
           )}
         </div>
 

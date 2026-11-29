@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { ArrowLeft, Users } from "lucide-react";
+import { ArrowLeft, Eye, EyeOff, Users } from "lucide-react";
 import {
   AVATAR_COLORS,
   AVATAR_PRESETS,
@@ -45,6 +45,7 @@ export function JoinInviteScreen({
   const [localError, setLocalError] = useState<string | null>(null);
   const [preview, setPreview] = useState<PlatformInvitePreview | null>(null);
   const [loadingPreview, setLoadingPreview] = useState(true);
+  const [revealCode, setRevealCode] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -97,9 +98,19 @@ export function JoinInviteScreen({
             {pt(locale, "inviteTitle")}
           </p>
           <div className="flex items-center justify-between">
-            <h1 className="text-3xl font-extrabold tracking-widest text-white">
-              {inviteCode.toUpperCase()}
-            </h1>
+            <div className="flex items-center gap-2">
+              <h1 className="font-mono text-2xl font-extrabold tracking-widest text-white">
+                {revealCode ? inviteCode.toUpperCase() : "••••••"}
+              </h1>
+              <button
+                type="button"
+                onClick={() => setRevealCode((v) => !v)}
+                title={revealCode ? pt(locale, "hideCodeTitle") : pt(locale, "showCodeTitle")}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+              >
+                {revealCode ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
             {selectedGameDef && (
               <span className="inline-flex items-center gap-1.5 rounded-xl bg-slate-800 px-3 py-1.5 text-sm font-semibold text-slate-200">
                 <span>{selectedGameDef.emojiIcon}</span>

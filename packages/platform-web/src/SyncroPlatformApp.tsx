@@ -12,7 +12,7 @@ import { LobbyRoomScreen } from "./components/LobbyRoomScreen.js";
 type RouteState =
   | { name: "home" }
   | { name: "join"; inviteCode: string }
-  | { name: "lobby"; lobbyId: string };
+  | { name: "room" };
 
 function parsePathname(pathname: string): RouteState {
   const clean = pathname.replace(/\/+$/, "") || "/";
@@ -20,9 +20,8 @@ function parsePathname(pathname: string): RouteState {
   if (joinMatch?.[1]) {
     return { name: "join", inviteCode: decodeURIComponent(joinMatch[1]).toUpperCase() };
   }
-  const lobbyMatch = /^\/lobby\/([^/]+)$/i.exec(clean);
-  if (lobbyMatch?.[1]) {
-    return { name: "lobby", lobbyId: decodeURIComponent(lobbyMatch[1]) };
+  if (clean === "/room" || /^\/lobby\/[^/]+$/i.test(clean)) {
+    return { name: "room" };
   }
   return { name: "home" };
 }
@@ -51,16 +50,38 @@ function PlatformShell({
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [pendingAction, setPendingAction] = useState<
     | { type: "create"; gameType?: string }
+    | { type: "join"; inviteCode: string }
     | null
   >(null);
   const [isBusy, setIsBusy] = useState(false);
 
-  const navigate = useCallback((path: string) => {
+  const navigate = useCallback((path: string, opts?: { replace?: boolean }) => {
     if (typeof window !== "undefined" && window.location.pathname !== path) {
-      window.history.pushState({}, "", path);
+      if (opts?.replace) {
+        window.history.replaceState({}, "", path);
+      } else {
+        window.history.pushState({}, "", path);
+      }
     }
     setRoute(parsePathname(path));
   }, []);
+
+  // Streamer-safe URL scrub: if user entered via legacy /lobby/<uuid>, immediately replace URL bar with /room
+  useEffect(() => {
+    if (
+      typeof window !== "undefined" &&
+      /^\/lobby\/[^/]+$/i.test(window.location.pathname)
+    ) {
+      window.history.replaceState({}, "", "/room");
+    }
+  }, [route]);
+
+  // If user refreshes /room with no active session in store, send them back to /
+  useEffect(() => {
+    if (route.name === "room" && !syncro.lobbyId && syncro.connectionStatus === "disconnected") {
+      navigate("/", { replace: true });
+    }
+  }, [route.name, syncro.lobbyId, syncro.connectionStatus, navigate]);
 
   useEffect(() => {
     const onPopState = () => {
@@ -79,13 +100,32 @@ function PlatformShell({
         await syncro.createLobby(userNickname);
         const createdId = useSyncroStore.getState().lobbyId;
         if (createdId) {
-          navigate(`/lobby/${createdId}`);
+          // Streamer-safe path: never expose lobbyId or inviteCode in browser URL bar
+          navigate("/room", { replace: true });
         }
       } finally {
         setIsBusy(false);
       }
     },
     [games, navigate, setPendingGameType, syncro],
+  );
+
+  const handleConfirmJoin = useCallback(
+    async (inviteCode: string, userNickname: string) => {
+      setIsBusy(true);
+      try {
+        syncro.clearError();
+        await syncro.joinByInviteCode(inviteCode, userNickname);
+        const joinedId = useSyncroStore.getState().lobbyId;
+        if (joinedId) {
+          // Replace /join/CODE in browser history & address bar with clean /room immediately!
+          navigate("/room", { replace: true });
+        }
+      } finally {
+        setIsBusy(false);
+      }
+    },
+    [navigate, syncro],
   );
 
   const handleRequestCreateRoom = useCallback(
@@ -102,26 +142,17 @@ function PlatformShell({
 
   const handleJoinCodeFromHome = useCallback(
     (inviteCode: string) => {
-      navigate(`/join/${encodeURIComponent(inviteCode.trim().toUpperCase())}`);
-    },
-    [navigate],
-  );
-
-  const handleConfirmJoin = useCallback(
-    async (inviteCode: string, userNickname: string) => {
-      setIsBusy(true);
-      try {
-        syncro.clearError();
-        await syncro.joinByInviteCode(inviteCode, userNickname);
-        const joinedId = useSyncroStore.getState().lobbyId;
-        if (joinedId) {
-          navigate(`/lobby/${joinedId}`);
-        }
-      } finally {
-        setIsBusy(false);
+      const cleaned = inviteCode.trim().toUpperCase();
+      if (!cleaned) return;
+      if (!nickname || nickname.trim().length < 2) {
+        setPendingAction({ type: "join", inviteCode: cleaned });
+        setProfileModalOpen(true);
+        return;
       }
+      // Join directly without ever putting the invite code into the URL bar!
+      handleConfirmJoin(cleaned, nickname);
     },
-    [navigate, syncro],
+    [handleConfirmJoin, nickname],
   );
 
   return (
@@ -156,16 +187,16 @@ function PlatformShell({
             isBusy={isBusy}
             errorMessage={syncro.lastError}
             onJoinConfirmed={handleConfirmJoin}
-            onCancel={() => navigate("/")}
+            onCancel={() => navigate("/", { replace: true })}
           />
         )}
 
-        {route.name === "lobby" && (
+        {route.name === "room" && syncro.lobbyId && (
           <LobbyRoomScreen
-            lobbyId={route.lobbyId}
+            lobbyId={syncro.lobbyId}
             games={games}
             locale={locale}
-            onExitToHome={() => navigate("/")}
+            onExitToHome={() => navigate("/", { replace: true })}
           />
         )}
       </main>
@@ -181,6 +212,10 @@ function PlatformShell({
             const gameType = pendingAction.gameType;
             setPendingAction(null);
             executeCreateRoom(savedNickname, gameType);
+          } else if (pendingAction?.type === "join") {
+            const code = pendingAction.inviteCode;
+            setPendingAction(null);
+            handleConfirmJoin(code, savedNickname);
           }
         }}
       />

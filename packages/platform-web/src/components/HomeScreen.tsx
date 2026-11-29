@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { ArrowRight, BookOpen, Clock, Plus, Sparkles, Users, X } from "lucide-react";
+import { ArrowRight, BookOpen, Clock, Eye, EyeOff, Plus, Sparkles, Users, X } from "lucide-react";
 import { AVATAR_COLORS, type PlatformGameDefinition, type PlatformLocale } from "../types.js";
 import { pt } from "../i18n.js";
 
@@ -21,6 +21,7 @@ export function HomeScreen({
   onJoinCode,
 }: HomeScreenProps) {
   const [inviteCode, setInviteCode] = useState("");
+  const [revealTypedCode, setRevealTypedCode] = useState(false);
   const [rulesModalGame, setRulesModalGame] = useState<PlatformGameDefinition | null>(null);
 
   const handleJoinSubmit = (e: React.FormEvent) => {
@@ -58,14 +59,25 @@ export function HomeScreen({
             </button>
 
             <form onSubmit={handleJoinSubmit} className="flex flex-1 gap-2 sm:max-w-xs">
-              <input
-                type="text"
-                maxLength={12}
-                value={inviteCode}
-                onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
-                placeholder={pt(locale, "joinWithCodePlaceholder")}
-                className="w-full rounded-2xl border border-slate-700 bg-slate-950/80 px-4 py-3 text-base font-semibold uppercase tracking-wider text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
-              />
+              <div className="relative flex-1">
+                <input
+                  type={revealTypedCode ? "text" : "password"}
+                  autoComplete="off"
+                  maxLength={12}
+                  value={inviteCode}
+                  onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
+                  placeholder={pt(locale, "joinWithCodePlaceholder")}
+                  className="w-full rounded-2xl border border-slate-700 bg-slate-950/80 py-3 pl-4 pr-10 text-base font-semibold uppercase tracking-wider text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setRevealTypedCode((v) => !v)}
+                  title={revealTypedCode ? pt(locale, "hideCodeTitle") : pt(locale, "showCodeTitle")}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-slate-400 hover:text-slate-200"
+                >
+                  {revealTypedCode ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
               <button
                 type="submit"
                 disabled={isBusy || !inviteCode.trim()}
