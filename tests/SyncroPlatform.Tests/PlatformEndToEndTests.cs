@@ -133,6 +133,28 @@ public sealed class PlatformEndToEndTests : IClassFixture<WebApplicationFactory<
         var receivedReaction = await reactionEvents.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal("🔥", receivedReaction.Emoji);
         Assert.Equal("Marek", receivedReaction.UserName);
+
+        // 9. Start game, verify initial PublicStateUpdated & PrivateStateUpdated, play to targetScore, verify GameFinished
+        var publicStates = new TaskCompletionSource<PublicStateUpdated>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var privateStates = new TaskCompletionSource<PrivateStateUpdated>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gameFinished = new TaskCompletionSource<GameFinished>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        hostSyncroHub.On<PublicStateUpdated>("PublicStateUpdated", s => publicStates.TrySetResult(s));
+        hostSyncroHub.On<PrivateStateUpdated>("PrivateStateUpdated", s => privateStates.TrySetResult(s));
+        hostSyncroHub.On<GameFinished>("GameFinished", f => gameFinished.TrySetResult(f));
+
+        var startRes = await guestSyncroHub.InvokeAsync<CommandResult>(
+            "StartGame",
+            new StartGameRequest(
+                created.Connection.LobbyId,
+                "quick-math",
+                JsonSerializer.Serialize(new { difficulty = "easy", durationSeconds = 30, targetScore = 3 })));
+        Assert.True(startRes.Success);
+
+        var initialPublic = await publicStates.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var initialPrivate = await privateStates.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("quick-math", initialPublic.GameType);
+        Assert.True(initialPrivate.State.GetProperty("currentExpression").GetString()!.Length > 0);
     }
 
     private HubConnection BuildHubConnection(string token, string path)

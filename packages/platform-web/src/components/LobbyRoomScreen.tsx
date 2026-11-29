@@ -49,10 +49,13 @@ export function LobbyRoomScreen({
 
   const [copiedLink, setCopiedLink] = useState(false);
   const [gamePickerOpen, setGamePickerOpen] = useState(false);
-  const [countdownActive, setCountdownActive] = useState(false);
-  const prevGameIdRef = useRef<string | null>(null);
+  const [countdownSeconds, setCountdownSeconds] = useState<number | null>(null);
+  const prevGameIdRef = useRef<string | null>(syncro.activeGame?.gameId ?? null);
+  const hadLobbyBeforeGameRef = useRef<boolean>(!syncro.activeGame);
   const prevFinishedIdRef = useRef<string | null>(null);
   const prevPlayerCountRef = useRef<number>(syncro.players.length);
+  const soundMutedRef = useRef<boolean>(soundMuted);
+  soundMutedRef.current = soundMuted;
 
   // Play join sound when new player enters
   useEffect(() => {
@@ -62,18 +65,53 @@ export function LobbyRoomScreen({
     prevPlayerCountRef.current = syncro.players.length;
   }, [syncro.players.length, soundMuted]);
 
-  // Trigger short 3-2-1 countdown overlay when a new activeGame starts
+  // Trigger short 3-2-1 countdown overlay ONLY when transitioning live from lobby/results into a new game
   useEffect(() => {
     const activeId = syncro.activeGame?.gameId ?? null;
-    if (activeId && activeId !== prevGameIdRef.current) {
-      prevGameIdRef.current = activeId;
-      setCountdownActive(true);
-      platformSfx.countdownTick(soundMuted, false);
-    } else if (!activeId) {
+    if (!activeId) {
       prevGameIdRef.current = null;
-      setCountdownActive(false);
+      hadLobbyBeforeGameRef.current = true;
+      setCountdownSeconds(null);
+      return;
     }
-  }, [syncro.activeGame?.gameId, soundMuted]);
+
+    if (activeId !== prevGameIdRef.current) {
+      prevGameIdRef.current = activeId;
+      if (hadLobbyBeforeGameRef.current) {
+        hadLobbyBeforeGameRef.current = false;
+        setCountdownSeconds(3);
+      }
+    }
+  }, [syncro.activeGame?.gameId]);
+
+  // Drive the 3 -> 2 -> 1 -> GO countdown timer
+  useEffect(() => {
+    if (countdownSeconds === null) return;
+    if (countdownSeconds <= 0) {
+      platformSfx.countdownTick(soundMutedRef.current, true);
+      setCountdownSeconds(null);
+      return;
+    }
+
+    platformSfx.countdownTick(soundMutedRef.current, false);
+    const timer = setTimeout(() => {
+      setCountdownSeconds((prev) => (prev !== null ? prev - 1 : null));
+    }, 850);
+
+    return () => clearTimeout(timer);
+  }, [countdownSeconds]);
+
+  // Fallback state sync in case initial PublicStateUpdated frame arrived before subscription settled
+  useEffect(() => {
+    const activeId = syncro.activeGame?.gameId;
+    if (!activeId || syncro.publicState !== null || syncro.connectionStatus !== "connected") {
+      return;
+    }
+    const timer = setTimeout(() => {
+      syncro.requestFullState(activeId).catch(() => {});
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [syncro.activeGame?.gameId, syncro.publicState, syncro.connectionStatus, syncro.requestFullState]);
 
   // Play victory sound when round finishes
   useEffect(() => {
@@ -201,15 +239,14 @@ export function LobbyRoomScreen({
     }
   }, [finishedGameDef, syncro.lastFinishedPublicState]);
 
-  if (countdownActive && isInGame) {
+  if (countdownSeconds !== null && countdownSeconds > 0 && isInGame) {
     return (
       <div className="mx-auto flex min-h-[75vh] max-w-xl items-center justify-center px-4">
         <CountdownScreen
-          seconds={3}
-          onComplete={() => {
-            platformSfx.countdownTick(soundMuted, true);
-            setCountdownActive(false);
-          }}
+          mode="countdown"
+          title={currentGameDef?.translations[locale].title}
+          seconds={countdownSeconds}
+          totalSeconds={3}
         />
       </div>
     );

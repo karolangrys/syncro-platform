@@ -112,7 +112,7 @@ public sealed class QuickMathGame :
         return new QuickMathState(
             Config: normalizedConfig,
             StartedAtUtc: now,
-            EndsAtUtc: now.AddSeconds(duration),
+            EndsAtUtc: now.AddSeconds(duration + 3),
             Problems: problems,
             Players: playerMap,
             WinnerPlayerId: null);
