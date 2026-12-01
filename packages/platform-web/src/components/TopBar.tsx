@@ -25,7 +25,7 @@ export function TopBar({ brand, onNavigateHome, onOpenProfile }: TopBarProps) {
 
   return (
     <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/85 backdrop-blur-md">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4">
+      <div className="mx-auto flex h-16 w-full max-w-[1920px] items-center justify-between px-4 sm:px-6">
         <button
           type="button"
           onClick={onNavigateHome}

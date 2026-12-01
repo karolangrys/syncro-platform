@@ -273,11 +273,21 @@ export function LobbyRoomScreen({
   }
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-6 pb-24 lg:pb-10">
+    <div
+      className={
+        isInGame
+          ? "w-full px-3 py-2.5 pb-20 sm:px-5 lg:pb-4"
+          : "mx-auto max-w-6xl px-4 py-6 pb-24 lg:pb-10"
+      }
+    >
       <FloatingReactionsOverlay reactions={room.floatingReactions} />
 
       {/* Top Room Bar (Streamer-Safe: hidden code for host, zero code/ID UI for guests!) */}
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/90 px-4 py-3">
+      <div
+        className={`${
+          isInGame ? "mb-3 py-2" : "mb-6 py-3"
+        } flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/90 px-4`}
+      >
         <div className="flex flex-wrap items-center gap-2.5">
           {isHost && syncro.inviteCode ? (
             <>
@@ -379,19 +389,25 @@ export function LobbyRoomScreen({
         </div>
       )}
 
-      {/* Main Layout: Stage + Desktop Chat Sidebar */}
-      <div className="grid gap-6 lg:grid-cols-12">
-        <div className="space-y-6 lg:col-span-8">
+      {/* Main Layout: Full-Width Stage in-game + Right Desktop Chat Sidebar */}
+      <div
+        className={
+          isInGame
+            ? "grid gap-4 lg:grid-cols-[minmax(0,1fr)_330px] xl:grid-cols-[minmax(0,1fr)_360px]"
+            : "grid gap-6 lg:grid-cols-12"
+        }
+      >
+        <div className={isInGame ? "min-w-0 space-y-3" : "space-y-6 lg:col-span-8"}>
           {/* PHASE 1: IN-GAME */}
           {isInGame && currentGameDef && (
-            <div className="space-y-4">
+            <div className="space-y-3">
               {isSpectator && (
-                <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm font-medium text-amber-200">
+                <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-sm font-medium text-amber-200">
                   👀 {pt(locale, "spectatorBanner")}
                 </div>
               )}
 
-              <div className="rounded-3xl border border-slate-800 bg-slate-900/90 p-4 sm:p-6">
+              <div className="rounded-3xl border border-slate-800 bg-slate-900/90 p-3 sm:p-5">
                 <currentGameDef.Component
                   publicState={syncro.publicState}
                   privateState={syncro.privateState}
@@ -406,7 +422,9 @@ export function LobbyRoomScreen({
                 />
               </div>
 
-              <QuickReactionBar onSendReaction={room.sendReaction} />
+              <div className="lg:hidden">
+                <QuickReactionBar onSendReaction={room.sendReaction} />
+              </div>
             </div>
           )}
 
@@ -686,8 +704,8 @@ export function LobbyRoomScreen({
         </div>
 
         {/* Desktop Chat Sidebar */}
-        <div className="hidden lg:col-span-4 lg:block">
-          <div className="sticky top-24">
+        <div className={isInGame ? "hidden lg:block" : "hidden lg:col-span-4 lg:block"}>
+          <div className="sticky top-20 space-y-3">
             <ChatPanel
               locale={locale}
               currentPlayerId={syncro.playerId}
@@ -695,6 +713,7 @@ export function LobbyRoomScreen({
               messages={room.chatMessages}
               onSendChat={room.sendChat}
             />
+            {isInGame && <QuickReactionBar onSendReaction={room.sendReaction} />}
           </div>
         </div>
       </div>
