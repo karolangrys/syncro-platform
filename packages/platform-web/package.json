@@ -21,7 +21,7 @@
     "@syncro/react": "workspace:*",
     "@syncro/ui": "workspace:*",
     "lucide-react": "^0.390.0",
-    "zod": "^3.23.8",
+    "zod": "^4.6.7",
     "zustand": "^4.5.2"
   },
   "peerDependencies": {

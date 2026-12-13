@@ -119,8 +119,8 @@ export interface PlatformGameDefinition<
   estimatedMinutes: string;
   accentColor: AvatarColorId;
   emojiIcon: string;
-  publicStateSchema: z.ZodType<TPublic, z.ZodTypeDef, unknown>;
-  privateStateSchema?: z.ZodType<TPrivate, z.ZodTypeDef, unknown>;
+  publicStateSchema: z.ZodType<TPublic>;
+  privateStateSchema?: z.ZodType<TPrivate>;
   defaultConfig: TConfig;
   translations: Record<PlatformLocale, PlatformGameTranslation>;
   Component: React.ComponentType<PlatformGameComponentProps<TPublic, TPrivate, TConfig>>;
