@@ -157,6 +157,89 @@ public sealed class PlatformEndToEndTests : IClassFixture<WebApplicationFactory<
         Assert.True(initialPrivate.State.GetProperty("currentExpression").GetString()!.Length > 0);
     }
 
+    [Fact]
+    public async Task EmptyLobby_And_GameWheel_BroadcastsLiveToGuests()
+    {
+        using var hostHttp = _factory.CreateClient();
+        using var guestHttp = _factory.CreateClient();
+
+        var createResp = await hostHttp.PostAsJsonAsync("/api/lobbies", new CreateLobbyRequest("HostUser"));
+        createResp.EnsureSuccessStatusCode();
+        var created = (await createResp.Content.ReadFromJsonAsync<CreateLobbyResponse>(JsonOpts))!;
+
+        var joinResp = await guestHttp.PostAsJsonAsync(
+            "/api/server",
+            new GetServerRequest(LobbyId: null, InviteCode: created.InviteCode, UserName: "GuestUser"));
+        joinResp.EnsureSuccessStatusCode();
+        var guestServer = (await joinResp.Content.ReadFromJsonAsync<DirectoryServerResponse>(JsonOpts))!;
+
+        await using var hostSyncro = BuildHubConnection(created.Connection.ConnectionToken, "/syncro");
+        await using var guestSyncro = BuildHubConnection(guestServer.Connection.ConnectionToken, "/syncro");
+        await using var hostPlatform = BuildHubConnection(created.Connection.ConnectionToken, "/syncro/platform");
+        await using var guestPlatform = BuildHubConnection(guestServer.Connection.ConnectionToken, "/syncro/platform");
+
+        var wheelEvents = new List<PlatformGameWheelState>();
+        var wheelSignal = new SemaphoreSlim(0);
+        guestPlatform.On<PlatformGameWheelState>("WheelUpdated", w =>
+        {
+            lock (wheelEvents) wheelEvents.Add(w);
+            wheelSignal.Release();
+        });
+
+        await Task.WhenAll(
+            hostSyncro.StartAsync(),
+            guestSyncro.StartAsync(),
+            hostPlatform.StartAsync(),
+            guestPlatform.StartAsync());
+
+        await hostSyncro.InvokeAsync<CommandResult>("JoinLobby", new JoinLobbyRequest(created.Connection.LobbyId));
+        await guestSyncro.InvokeAsync<CommandResult>("JoinLobby", new JoinLobbyRequest(created.Connection.LobbyId));
+
+        // JoinRoom with initialGameType = null -> SelectedGameType remains null!
+        var hostJoin = await hostPlatform.InvokeAsync<PlatformHubResult<PlatformRoomSnapshot>>(
+            "JoinRoom",
+            new JoinPlatformRoomRequest(created.Connection.LobbyId, new PlayerCosmetics("fox", "indigo"), InitialGameType: null));
+        var guestJoin = await guestPlatform.InvokeAsync<PlatformHubResult<PlatformRoomSnapshot>>(
+            "JoinRoom",
+            new JoinPlatformRoomRequest(created.Connection.LobbyId, new PlayerCosmetics("cat", "amber")));
+
+        Assert.True(hostJoin.Success);
+        Assert.Null(hostJoin.Data!.SelectedGameType);
+        Assert.Null(guestJoin.Data!.SelectedGameType);
+
+        // Host opens wheel -> guest sees live WheelUpdated
+        var openRes = await hostPlatform.InvokeAsync<PlatformHubResult<PlatformGameWheelState>>(
+            "UpdateWheelState",
+            new UpdateWheelStateRequest(created.Connection.LobbyId, true, ["quick-math"]));
+        Assert.True(openRes.Success);
+        Assert.True(await wheelSignal.WaitAsync(TimeSpan.FromSeconds(5)));
+
+        // Spinning with < 2 valid games fails cleanly
+        var spinTooFew = await hostPlatform.InvokeAsync<PlatformHubResult<PlatformGameWheelState>>(
+            "SpinGameWheel",
+            new SpinGameWheelRequest(created.Connection.LobbyId, ["quick-math"]));
+        Assert.False(spinTooFew.Success);
+        Assert.Equal("NEED_TWO_GAMES", spinTooFew.ErrorCode);
+
+        // Non-host cannot control wheel
+        var guestOpen = await guestPlatform.InvokeAsync<PlatformHubResult<PlatformGameWheelState>>(
+            "UpdateWheelState",
+            new UpdateWheelStateRequest(created.Connection.LobbyId, false, []));
+        Assert.False(guestOpen.Success);
+        Assert.Equal("NOT_HOST", guestOpen.ErrorCode);
+
+        // Confirming selection closes open wheel
+        var selectRes = await hostPlatform.InvokeAsync<PlatformHubResult<PlatformSelectionUpdated>>(
+            "UpdateSelection",
+            new UpdateSelectionRequest(created.Connection.LobbyId, "quick-math"));
+        Assert.True(selectRes.Success);
+        Assert.True(await wheelSignal.WaitAsync(TimeSpan.FromSeconds(5)));
+        lock (wheelEvents)
+        {
+            Assert.False(wheelEvents.Last().IsOpen);
+        }
+    }
+
     private HubConnection BuildHubConnection(string token, string path)
     {
         var serverUri = new Uri(_factory.Server.BaseAddress, path);

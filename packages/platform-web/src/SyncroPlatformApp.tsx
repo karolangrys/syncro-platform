@@ -96,7 +96,7 @@ function PlatformShell({
       setIsBusy(true);
       try {
         syncro.clearError();
-        setPendingGameType(initialGameType ?? games[0]?.gameType ?? null);
+        setPendingGameType(initialGameType ?? null);
         await syncro.createLobby(userNickname);
         const createdId = useSyncroStore.getState().lobbyId;
         if (createdId) {
@@ -107,7 +107,7 @@ function PlatformShell({
         setIsBusy(false);
       }
     },
-    [games, navigate, setPendingGameType, syncro],
+    [navigate, setPendingGameType, syncro],
   );
 
   const handleConfirmJoin = useCallback(

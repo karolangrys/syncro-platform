@@ -120,6 +120,19 @@ public sealed class RedisPlatformRoomStore : IPlatformRoomStore
         await RefreshTtlsAsync(db, lobbyId, ttl);
     }
 
+    public async Task<PlatformGameWheelState> SetWheelStateAsync(
+        Guid lobbyId,
+        PlatformGameWheelState wheel,
+        TimeSpan ttl,
+        CancellationToken ct = default)
+    {
+        var db = _redis.GetDatabase();
+        var json = JsonSerializer.Serialize(wheel, JsonOptions);
+        await db.HashSetAsync(MetaKey(lobbyId), "gameWheel", json);
+        await RefreshTtlsAsync(db, lobbyId, ttl);
+        return wheel;
+    }
+
     private static async Task<PlatformRoomSnapshot> ReadSnapshotAsync(IDatabase db, Guid lobbyId)
     {
         var metaTask = db.HashGetAllAsync(MetaKey(lobbyId));
@@ -129,6 +142,7 @@ public sealed class RedisPlatformRoomStore : IPlatformRoomStore
 
         string? selectedGameType = null;
         JsonElement? draftConfig = null;
+        PlatformGameWheelState? gameWheel = null;
         foreach (var field in metaTask.Result)
         {
             if (field.Name == "gameType" && field.Value.HasValue)
@@ -143,6 +157,17 @@ public sealed class RedisPlatformRoomStore : IPlatformRoomStore
                 catch (JsonException)
                 {
                     // Ignore malformed draft config
+                }
+            }
+            else if (field.Name == "gameWheel" && field.Value.HasValue)
+            {
+                try
+                {
+                    gameWheel = JsonSerializer.Deserialize<PlatformGameWheelState>(field.Value.ToString(), JsonOptions);
+                }
+                catch (JsonException)
+                {
+                    // Ignore malformed wheel state
                 }
             }
         }
@@ -165,7 +190,7 @@ public sealed class RedisPlatformRoomStore : IPlatformRoomStore
                 chat.Add(parsed);
         }
 
-        return new PlatformRoomSnapshot(lobbyId, selectedGameType, draftConfig, cosmetics, chat);
+        return new PlatformRoomSnapshot(lobbyId, selectedGameType, draftConfig, cosmetics, chat, gameWheel);
     }
 
     private static Task RefreshTtlsAsync(IDatabase db, Guid lobbyId, TimeSpan ttl)

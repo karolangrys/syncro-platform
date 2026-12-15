@@ -20,12 +20,22 @@ public sealed record LobbyReactionEvent(
     string Emoji,
     DateTimeOffset SentAtUtc);
 
+public sealed record PlatformGameWheelState(
+    bool IsOpen,
+    IReadOnlyList<string> CandidateGameTypes,
+    Guid? SpinId,
+    DateTimeOffset? SpinStartedAtUtc,
+    int SpinDurationMs,
+    string? WinnerGameType,
+    double TargetRotationDeg);
+
 public sealed record PlatformRoomSnapshot(
     Guid LobbyId,
     string? SelectedGameType,
     JsonElement? DraftConfig,
     IReadOnlyDictionary<string, PlayerCosmetics> PlayerCosmetics,
-    IReadOnlyList<LobbyChatMessage> ChatMessages);
+    IReadOnlyList<LobbyChatMessage> ChatMessages,
+    PlatformGameWheelState? GameWheel = null);
 
 public sealed record PlatformSelectionUpdated(
     Guid LobbyId,
@@ -63,6 +73,15 @@ public sealed record UpdateSelectionRequest(
     Guid LobbyId,
     string SelectedGameType,
     JsonElement? DraftConfig = null);
+
+public sealed record UpdateWheelStateRequest(
+    Guid LobbyId,
+    bool IsOpen,
+    IReadOnlyList<string> CandidateGameTypes);
+
+public sealed record SpinGameWheelRequest(
+    Guid LobbyId,
+    IReadOnlyList<string> CandidateGameTypes);
 
 public sealed record UpdateCosmeticsRequest(
     Guid LobbyId,

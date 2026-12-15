@@ -3,6 +3,7 @@ import {
   Check,
   Copy,
   Crown,
+  Dices,
   Eye,
   EyeOff,
   Lock,
@@ -27,6 +28,7 @@ import { platformSfx } from "../sfx.js";
 import { pt } from "../i18n.js";
 import type { PlatformGameDefinition, PlatformLocale } from "../types.js";
 import { AvatarBadge } from "./AvatarBadge.js";
+import { GameWheelModal } from "./GameWheelModal.js";
 import {
   ChatPanel,
   FloatingReactionsOverlay,
@@ -136,7 +138,7 @@ export function LobbyRoomScreen({
       syncro.connectionStatus === "disconnected" &&
       syncro.lobbyId === lobbyId
     ) {
-      syncro.reconnectLobby().catch(() => {});
+      syncro.reconnectLobby({ silentOnNotFound: true }).catch(() => {});
     }
   }, [lobbyId, syncro]);
 
@@ -155,10 +157,13 @@ export function LobbyRoomScreen({
   }, [isHost, syncro.activeGame]);
 
   const activeOrSelectedType =
-    syncro.activeGame?.gameType ?? room.selectedGameType ?? games[0]?.gameType ?? "";
+    syncro.activeGame?.gameType ?? room.selectedGameType ?? null;
 
   const currentGameDef = useMemo(
-    () => games.find((g) => g.gameType === activeOrSelectedType) ?? games[0],
+    () =>
+      activeOrSelectedType
+        ? games.find((g) => g.gameType === activeOrSelectedType) ?? null
+        : null,
     [games, activeOrSelectedType],
   );
 
@@ -215,6 +220,12 @@ export function LobbyRoomScreen({
     );
     setGamePickerOpen(false);
     syncro.clearFinishedResult();
+  };
+
+  const handleOpenWheel = () => {
+    if (!isHost) return;
+    const defaultPool = games.map((g) => g.gameType);
+    void room.updateWheelState(true, defaultPool);
   };
 
   const handleConfigChange = (nextConfig: Record<string, unknown>) => {
@@ -503,6 +514,19 @@ export function LobbyRoomScreen({
                     <Repeat className="h-5 w-5" />
                     {pt(locale, "switchGameInLobbyBtn")}
                   </button>
+                  {games.length >= 2 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        syncro.clearFinishedResult();
+                        handleOpenWheel();
+                      }}
+                      className="flex items-center justify-center gap-2 rounded-2xl border border-indigo-500/40 bg-indigo-500/15 px-5 py-3.5 text-base font-bold text-indigo-300 hover:bg-indigo-500/25"
+                    >
+                      <Dices className="h-5 w-5" />
+                      {pt(locale, "spinWheelBtn")}
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div className="flex flex-col items-center gap-2 pt-2">
@@ -522,109 +546,175 @@ export function LobbyRoomScreen({
           )}
 
           {/* PHASE 3: WAITING ROOM LOBBY */}
-          {!isInGame && !isShowingResults && currentGameDef && (
+          {!isInGame && !isShowingResults && (
             <div className="space-y-6">
-              {/* Selected Game & Settings Card */}
-              <div className="rounded-3xl border border-slate-800 bg-slate-900/90 p-6">
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div className="flex items-start gap-4">
-                    <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-indigo-500/30 bg-indigo-500/15 text-4xl">
-                      {currentGameDef.emojiIcon}
+              {!currentGameDef ? (
+                <div className="rounded-3xl border border-dashed border-slate-700 bg-slate-900/90 p-6 sm:p-8">
+                  <div className="flex flex-col items-center text-center">
+                    <span className="mb-3 flex h-16 w-16 items-center justify-center rounded-2xl border border-indigo-500/30 bg-indigo-500/15 text-3xl text-indigo-300">
+                      <Dices className="h-8 w-8" />
                     </span>
-                    <div>
-                      <span className="text-xs font-bold uppercase tracking-wider text-indigo-400">
-                        {pt(locale, "selectedGameHeader")}
-                      </span>
-                      <h2 className="text-2xl font-extrabold text-white">
-                        {currentGameDef.translations[locale].title}
-                      </h2>
-                      <p className="mt-1 text-sm text-slate-400">
-                        {currentGameDef.translations[locale].description}
-                      </p>
-                    </div>
+                    <h2 className="text-2xl font-extrabold text-white">
+                      {pt(locale, "noGameSelectedTitle")}
+                    </h2>
+                    <p className="mt-1.5 max-w-md text-sm text-slate-400">
+                      {isHost ? pt(locale, "noGameSelectedDesc") : pt(locale, "waitingForHostToChooseGame")}
+                    </p>
+
+                    {isHost && (
+                      <div className="mt-6 flex flex-wrap justify-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => setGamePickerOpen(true)}
+                          className="inline-flex items-center gap-2 rounded-2xl bg-indigo-600 px-6 py-3.5 text-base font-bold text-white shadow-lg shadow-indigo-600/25 transition hover:bg-indigo-500"
+                        >
+                          <Repeat className="h-5 w-5" />
+                          {pt(locale, "chooseGameBtn")}
+                        </button>
+                        {games.length >= 2 && (
+                          <button
+                            type="button"
+                            onClick={handleOpenWheel}
+                            className="inline-flex items-center gap-2 rounded-2xl border border-indigo-500/40 bg-indigo-500/15 px-6 py-3.5 text-base font-bold text-indigo-300 transition hover:bg-indigo-500/25"
+                          >
+                            <Dices className="h-5 w-5" />
+                            {pt(locale, "spinWheelBtn")}
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
 
-                  {isHost && games.length > 1 && (
+                  <div className="mt-6 flex justify-center">
                     <button
                       type="button"
-                      onClick={() => setGamePickerOpen(true)}
-                      className="inline-flex items-center gap-2 rounded-xl border border-indigo-500/40 bg-indigo-500/15 px-4 py-2.5 text-sm font-bold text-indigo-300 transition hover:bg-indigo-500/25"
+                      onClick={() => {
+                        platformSfx.ready(soundMuted);
+                        syncro.toggleReady(!currentPlayer?.isReady);
+                      }}
+                      className={`w-full max-w-xs rounded-2xl px-5 py-3 text-base font-bold transition ${
+                        currentPlayer?.isReady
+                          ? "border border-emerald-500/40 bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30"
+                          : "border border-slate-700 bg-slate-800 text-white hover:bg-slate-700"
+                      }`}
                     >
-                      <Repeat className="h-4 w-4" />
-                      {pt(locale, "changeGameBtn")}
+                      {currentPlayer?.isReady ? `✓ ${pt(locale, "unreadyBtn")}` : pt(locale, "readyBtn")}
                     </button>
-                  )}
+                  </div>
                 </div>
-
-                {currentGameDef.ConfigPanel && (
-                  <div className="mt-6 rounded-2xl border border-slate-800 bg-slate-950/60 p-4">
-                    <div className="mb-3 flex items-center justify-between">
-                      <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-300">
-                        <Settings2 className="h-4 w-4 text-indigo-400" />
-                        {pt(locale, "gameSettingsHeader")}
+              ) : (
+                <div className="rounded-3xl border border-slate-800 bg-slate-900/90 p-6">
+                  <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div className="flex items-start gap-4">
+                      <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-indigo-500/30 bg-indigo-500/15 text-4xl">
+                        {currentGameDef.emojiIcon}
                       </span>
-                      {!isHost && (
-                        <span className="text-xs text-slate-500">
-                          {pt(locale, "hostEditingHint")}
+                      <div>
+                        <span className="text-xs font-bold uppercase tracking-wider text-indigo-400">
+                          {pt(locale, "selectedGameHeader")}
                         </span>
-                      )}
+                        <h2 className="text-2xl font-extrabold text-white">
+                          {currentGameDef.translations[locale].title}
+                        </h2>
+                        <p className="mt-1 text-sm text-slate-400">
+                          {currentGameDef.translations[locale].description}
+                        </p>
+                      </div>
                     </div>
-                    <currentGameDef.ConfigPanel
-                      config={mergedConfig}
-                      canEdit={isHost}
-                      locale={locale}
-                      onChange={handleConfigChange}
-                    />
+
+                    {isHost && games.length > 1 && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setGamePickerOpen(true)}
+                          className="inline-flex items-center gap-2 rounded-xl border border-indigo-500/40 bg-indigo-500/15 px-4 py-2.5 text-sm font-bold text-indigo-300 transition hover:bg-indigo-500/25"
+                        >
+                          <Repeat className="h-4 w-4" />
+                          {pt(locale, "changeGameBtn")}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleOpenWheel}
+                          className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-2.5 text-sm font-bold text-emerald-300 transition hover:bg-emerald-500/25"
+                        >
+                          <Dices className="h-4 w-4" />
+                          {pt(locale, "spinWheelBtn")}
+                        </button>
+                      </div>
+                    )}
                   </div>
-                )}
 
-                {/* Ready & Start Controls */}
-                <div className="mt-6 flex flex-col gap-3 sm:flex-row">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      platformSfx.ready(soundMuted);
-                      syncro.toggleReady(!currentPlayer?.isReady);
-                    }}
-                    className={`flex-1 rounded-2xl px-5 py-3.5 text-base font-bold transition ${
-                      currentPlayer?.isReady
-                        ? "border border-emerald-500/40 bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30"
-                        : "border border-slate-700 bg-slate-800 text-white hover:bg-slate-700"
-                    }`}
-                  >
-                    {currentPlayer?.isReady ? `✓ ${pt(locale, "unreadyBtn")}` : pt(locale, "readyBtn")}
-                  </button>
+                  {currentGameDef.ConfigPanel && (
+                    <div className="mt-6 rounded-2xl border border-slate-800 bg-slate-950/60 p-4">
+                      <div className="mb-3 flex items-center justify-between">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-300">
+                          <Settings2 className="h-4 w-4 text-indigo-400" />
+                          {pt(locale, "gameSettingsHeader")}
+                        </span>
+                        {!isHost && (
+                          <span className="text-xs text-slate-500">
+                            {pt(locale, "hostEditingHint")}
+                          </span>
+                        )}
+                      </div>
+                      <currentGameDef.ConfigPanel
+                        config={mergedConfig}
+                        canEdit={isHost}
+                        locale={locale}
+                        onChange={handleConfigChange}
+                      />
+                    </div>
+                  )}
 
-                  {isHost && (
+                  {/* Ready & Start Controls */}
+                  <div className="mt-6 flex flex-col gap-3 sm:flex-row">
                     <button
                       type="button"
-                      disabled={!playerCountValid}
-                      onClick={handleStartGame}
-                      className="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-indigo-600 px-6 py-3.5 text-base font-extrabold text-white shadow-lg shadow-indigo-600/25 transition hover:bg-indigo-500 disabled:opacity-40"
+                      onClick={() => {
+                        platformSfx.ready(soundMuted);
+                        syncro.toggleReady(!currentPlayer?.isReady);
+                      }}
+                      className={`flex-1 rounded-2xl px-5 py-3.5 text-base font-bold transition ${
+                        currentPlayer?.isReady
+                          ? "border border-emerald-500/40 bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30"
+                          : "border border-slate-700 bg-slate-800 text-white hover:bg-slate-700"
+                      }`}
                     >
-                      <Play className="h-5 w-5 fill-current" />
-                      {pt(locale, "startGameBtn")}
+                      {currentPlayer?.isReady ? `✓ ${pt(locale, "unreadyBtn")}` : pt(locale, "readyBtn")}
                     </button>
+
+                    {isHost && (
+                      <button
+                        type="button"
+                        disabled={!playerCountValid}
+                        onClick={handleStartGame}
+                        className="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-indigo-600 px-6 py-3.5 text-base font-extrabold text-white shadow-lg shadow-indigo-600/25 transition hover:bg-indigo-500 disabled:opacity-40"
+                      >
+                        <Play className="h-5 w-5 fill-current" />
+                        {pt(locale, "startGameBtn")}
+                      </button>
+                    )}
+                  </div>
+
+                  {!playerCountValid && (
+                    <p className="mt-2.5 text-center text-xs text-amber-300">
+                      {pt(locale, "needMorePlayers", {
+                        min: currentGameDef.minPlayers,
+                        max: currentGameDef.maxPlayers,
+                        current: syncro.players.length,
+                      })}
+                    </p>
                   )}
                 </div>
-
-                {!playerCountValid && (
-                  <p className="mt-2.5 text-center text-xs text-amber-300">
-                    {pt(locale, "needMorePlayers", {
-                      min: currentGameDef.minPlayers,
-                      max: currentGameDef.maxPlayers,
-                      current: syncro.players.length,
-                    })}
-                  </p>
-                )}
-              </div>
+              )}
 
               {/* Players List with Host Transfer & Kick */}
               <div className="rounded-3xl border border-slate-800 bg-slate-900/90 p-6">
                 <div className="mb-4 flex items-center justify-between">
                   <h3 className="inline-flex items-center gap-2 text-lg font-bold text-white">
                     <Users className="h-5 w-5 text-indigo-400" />
-                    {pt(locale, "playersHeader")} ({syncro.players.length}/{currentGameDef.maxPlayers})
+                    {pt(locale, "playersHeader")} ({syncro.players.length}
+                    {currentGameDef ? `/${currentGameDef.maxPlayers}` : ""})
                   </h3>
                 </div>
 
@@ -784,6 +874,20 @@ export function LobbyRoomScreen({
             </div>
           </div>
         </div>
+      )}
+      {/* Live Game Wheel Modal */}
+      {room.gameWheel?.isOpen && (
+        <GameWheelModal
+          wheel={room.gameWheel}
+          games={games}
+          playerCount={syncro.players.length}
+          isHost={isHost}
+          locale={locale}
+          onUpdatePool={(candidates) => void room.updateWheelState(true, candidates)}
+          onSpin={(candidates) => void room.spinWheel(candidates)}
+          onConfirmWinner={(g) => void handleSwitchGame(g)}
+          onClose={() => void room.updateWheelState(false, room.gameWheel?.candidateGameTypes ?? [])}
+        />
       )}
     </div>
   );

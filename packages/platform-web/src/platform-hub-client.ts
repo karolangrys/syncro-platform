@@ -2,6 +2,7 @@ import * as signalR from "@microsoft/signalr";
 import type {
   LobbyChatMessage,
   LobbyReactionEvent,
+  PlatformGameWheelState,
   PlatformRoomSnapshot,
   PlayerCosmetics,
 } from "./types.js";
@@ -33,6 +34,7 @@ export interface PlatformHubClientOptions {
   onCosmeticsUpdated?: (evt: PlatformCosmeticsUpdatedEvent) => void;
   onChatMessage?: (msg: LobbyChatMessage) => void;
   onReaction?: (evt: LobbyReactionEvent) => void;
+  onWheelUpdated?: (wheel: PlatformGameWheelState) => void;
 }
 
 export class PlatformHubClient {
@@ -58,6 +60,9 @@ export class PlatformHubClient {
     });
     this.connection.on("ReactionReceived", (evt: LobbyReactionEvent) => {
       options.onReaction?.(evt);
+    });
+    this.connection.on("WheelUpdated", (wheel: PlatformGameWheelState) => {
+      options.onWheelUpdated?.(wheel);
     });
   }
 
@@ -137,5 +142,35 @@ export class PlatformHubClient {
       },
     );
     return res.success;
+  }
+
+  async updateWheelState(
+    lobbyId: string,
+    isOpen: boolean,
+    candidateGameTypes: string[],
+  ): Promise<PlatformGameWheelState | null> {
+    const res = await this.connection.invoke<PlatformHubResult<PlatformGameWheelState>>(
+      "UpdateWheelState",
+      {
+        lobbyId,
+        isOpen,
+        candidateGameTypes,
+      },
+    );
+    return res.success && res.data ? res.data : null;
+  }
+
+  async spinGameWheel(
+    lobbyId: string,
+    candidateGameTypes: string[],
+  ): Promise<PlatformGameWheelState | null> {
+    const res = await this.connection.invoke<PlatformHubResult<PlatformGameWheelState>>(
+      "SpinGameWheel",
+      {
+        lobbyId,
+        candidateGameTypes,
+      },
+    );
+    return res.success && res.data ? res.data : null;
   }
 }

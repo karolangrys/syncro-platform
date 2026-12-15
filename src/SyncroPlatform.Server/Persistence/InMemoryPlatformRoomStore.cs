@@ -13,6 +13,7 @@ public sealed class InMemoryPlatformRoomStore : IPlatformRoomStore
         public JsonElement? DraftConfig;
         public readonly Dictionary<string, PlayerCosmetics> Cosmetics = new(StringComparer.Ordinal);
         public readonly LinkedList<LobbyChatMessage> Chat = new();
+        public PlatformGameWheelState? GameWheel;
         public DateTimeOffset ExpiresAtUtc;
     }
 
@@ -49,6 +50,7 @@ public sealed class InMemoryPlatformRoomStore : IPlatformRoomStore
                 entry.DraftConfig = defaultConfig;
                 entry.Cosmetics.Clear();
                 entry.Chat.Clear();
+                entry.GameWheel = null;
             }
             else if (string.IsNullOrWhiteSpace(entry.SelectedGameType) && !string.IsNullOrWhiteSpace(defaultGameType))
             {
@@ -140,6 +142,22 @@ public sealed class InMemoryPlatformRoomStore : IPlatformRoomStore
         return Task.CompletedTask;
     }
 
+    public Task<PlatformGameWheelState> SetWheelStateAsync(
+        Guid lobbyId,
+        PlatformGameWheelState wheel,
+        TimeSpan ttl,
+        CancellationToken ct = default)
+    {
+        var now = _timeProvider.GetUtcNow();
+        var entry = _rooms.GetOrAdd(lobbyId, _ => new RoomEntry());
+        lock (entry.Sync)
+        {
+            entry.GameWheel = wheel;
+            entry.ExpiresAtUtc = now.Add(ttl);
+            return Task.FromResult(wheel);
+        }
+    }
+
     private static PlatformRoomSnapshot ToSnapshotUnlocked(Guid lobbyId, RoomEntry entry)
     {
         var cosmeticsCopy = new Dictionary<string, PlayerCosmetics>(entry.Cosmetics, StringComparer.Ordinal);
@@ -149,7 +167,8 @@ public sealed class InMemoryPlatformRoomStore : IPlatformRoomStore
             SelectedGameType: entry.SelectedGameType,
             DraftConfig: entry.DraftConfig,
             PlayerCosmetics: cosmeticsCopy,
-            ChatMessages: chatCopy);
+            ChatMessages: chatCopy,
+            GameWheel: entry.GameWheel);
     }
 
     private void MaybePruneExpired()

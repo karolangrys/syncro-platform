@@ -90,10 +90,11 @@ public sealed class PlatformHub : Hub
         if (await _banStore.IsPlayerBannedAsync(request.LobbyId, playerId, ct))
             return PlatformHubResult<PlatformRoomSnapshot>.Fail("BANNED", "You were removed from this lobby.");
 
-        var selectedGame = ResolveValidGame(request.InitialGameType) ?? _games.FirstOrDefault();
+        var selectedGame = ResolveValidGame(request.InitialGameType);
         var defaultGameType = selectedGame?.GameType;
-        var defaultConfig = request.InitialDraftConfig
-            ?? (selectedGame as IPlatformGameMetadata)?.GetDefaultConfigElement();
+        var defaultConfig = selectedGame is not null
+            ? request.InitialDraftConfig ?? (selectedGame as IPlatformGameMetadata)?.GetDefaultConfigElement()
+            : null;
 
         await Groups.AddToGroupAsync(Context.ConnectionId, PlatformGroups.Room(request.LobbyId), ct);
 
@@ -152,7 +153,101 @@ public sealed class PlatformHub : Hub
         await Clients.Group(PlatformGroups.Room(request.LobbyId))
             .SendAsync("SelectionUpdated", updated, ct);
 
+        var existing = await _roomStore.GetAsync(request.LobbyId, ct);
+        if (existing?.GameWheel is { IsOpen: true } openWheel)
+        {
+            var closed = openWheel with { IsOpen = false };
+            await _roomStore.SetWheelStateAsync(request.LobbyId, closed, _lobbyTtl, ct);
+            await Clients.Group(PlatformGroups.Room(request.LobbyId))
+                .SendAsync("WheelUpdated", closed, ct);
+        }
+
         return PlatformHubResult<PlatformSelectionUpdated>.Ok(updated);
+    }
+
+    [HubMethodName("UpdateWheelState")]
+    public async Task<PlatformHubResult<PlatformGameWheelState>> UpdateWheelState(UpdateWheelStateRequest request)
+    {
+        var ct = Context.ConnectionAborted;
+        var playerId = PlayerId;
+
+        if (TokenLobbyId != request.LobbyId)
+            return PlatformHubResult<PlatformGameWheelState>.Fail("UNAUTHORIZED", "Token does not match target lobby.");
+
+        var hostId = await _hostStore.GetHostAsync(request.LobbyId, ct);
+        if (!string.Equals(hostId, playerId, StringComparison.Ordinal))
+            return PlatformHubResult<PlatformGameWheelState>.Fail("NOT_HOST", "Only the lobby owner can control the game wheel.");
+
+        var validCandidates = (request.CandidateGameTypes ?? [])
+            .Select(ResolveValidGame)
+            .Where(g => g is not null)
+            .Select(g => g!.GameType)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+        var wheel = new PlatformGameWheelState(
+            IsOpen: request.IsOpen,
+            CandidateGameTypes: validCandidates,
+            SpinId: null,
+            SpinStartedAtUtc: null,
+            SpinDurationMs: 4200,
+            WinnerGameType: null,
+            TargetRotationDeg: 0);
+
+        await _roomStore.SetWheelStateAsync(request.LobbyId, wheel, _lobbyTtl, ct);
+        await Clients.Group(PlatformGroups.Room(request.LobbyId))
+            .SendAsync("WheelUpdated", wheel, ct);
+
+        return PlatformHubResult<PlatformGameWheelState>.Ok(wheel);
+    }
+
+    [HubMethodName("SpinGameWheel")]
+    public async Task<PlatformHubResult<PlatformGameWheelState>> SpinGameWheel(SpinGameWheelRequest request)
+    {
+        var ct = Context.ConnectionAborted;
+        var playerId = PlayerId;
+
+        if (TokenLobbyId != request.LobbyId)
+            return PlatformHubResult<PlatformGameWheelState>.Fail("UNAUTHORIZED", "Token does not match target lobby.");
+
+        var hostId = await _hostStore.GetHostAsync(request.LobbyId, ct);
+        if (!string.Equals(hostId, playerId, StringComparison.Ordinal))
+            return PlatformHubResult<PlatformGameWheelState>.Fail("NOT_HOST", "Only the lobby owner can spin the game wheel.");
+
+        var validCandidates = (request.CandidateGameTypes ?? [])
+            .Select(ResolveValidGame)
+            .Where(g => g is not null)
+            .Select(g => g!.GameType)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+        if (validCandidates.Count < 2)
+            return PlatformHubResult<PlatformGameWheelState>.Fail("NEED_TWO_GAMES", "Select at least 2 games to spin the wheel.");
+
+        var winnerIdx = Random.Shared.Next(validCandidates.Count);
+        var winnerGame = validCandidates[winnerIdx];
+        var sliceAngle = 360.0 / validCandidates.Count;
+        // Slice i spans [i * sliceAngle, (i + 1) * sliceAngle] clockwise from top (12 o'clock).
+        // Rotating wheel clockwise by (360 - centerAngle) aligns that slice center under the top pointer.
+        var centerAngle = (winnerIdx + 0.5) * sliceAngle;
+        var jitter = (Random.Shared.NextDouble() - 0.5) * (sliceAngle * 0.55);
+        var extraSpins = Random.Shared.Next(5, 8) * 360.0;
+        var targetRotationDeg = Math.Round(extraSpins + (360.0 - centerAngle) + jitter, 2);
+
+        var wheel = new PlatformGameWheelState(
+            IsOpen: true,
+            CandidateGameTypes: validCandidates,
+            SpinId: Guid.NewGuid(),
+            SpinStartedAtUtc: _timeProvider.GetUtcNow(),
+            SpinDurationMs: 4200,
+            WinnerGameType: winnerGame,
+            TargetRotationDeg: targetRotationDeg);
+
+        await _roomStore.SetWheelStateAsync(request.LobbyId, wheel, _lobbyTtl, ct);
+        await Clients.Group(PlatformGroups.Room(request.LobbyId))
+            .SendAsync("WheelUpdated", wheel, ct);
+
+        return PlatformHubResult<PlatformGameWheelState>.Ok(wheel);
     }
 
     [HubMethodName("UpdateCosmetics")]

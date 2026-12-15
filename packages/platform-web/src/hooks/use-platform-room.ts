@@ -7,6 +7,7 @@ import type {
   LobbyChatMessage,
   LobbyReactionEvent,
   PlatformGameDefinition,
+  PlatformGameWheelState,
   PlayerCosmetics,
 } from "../types.js";
 
@@ -27,10 +28,9 @@ export function usePlatformRoom(games: PlatformGameDefinition[]) {
 
   const clientRef = useRef<PlatformHubClient | null>(null);
 
-  const [selectedGameType, setSelectedGameType] = useState<string>(
-    () => games[0]?.gameType ?? "",
-  );
+  const [selectedGameType, setSelectedGameType] = useState<string | null>(null);
   const [draftConfig, setDraftConfig] = useState<Record<string, unknown> | null>(null);
+  const [gameWheel, setGameWheel] = useState<PlatformGameWheelState | null>(null);
   const [playerCosmetics, setPlayerCosmetics] = useState<Record<string, PlayerCosmetics>>({});
   const [chatMessages, setChatMessages] = useState<LobbyChatMessage[]>([]);
   const [unreadChatCount, setUnreadChatCount] = useState(0);
@@ -106,6 +106,10 @@ export function usePlatformRoom(games: PlatformGameDefinition[]) {
           setFloatingReactions((prev) => prev.filter((r) => r.id !== evt.id));
         }, 2400);
       },
+      onWheelUpdated: (wheel) => {
+        if (cancelled) return;
+        setGameWheel(wheel);
+      },
     });
 
     clientRef.current = client;
@@ -116,8 +120,9 @@ export function usePlatformRoom(games: PlatformGameDefinition[]) {
         if (cancelled) return;
 
         const pendingType = usePreferencesStore.getState().pendingGameType;
-        const initialDef =
-          games.find((g) => g.gameType === pendingType) ?? games[0];
+        const initialDef = pendingType
+          ? games.find((g) => g.gameType === pendingType) ?? null
+          : null;
         if (pendingType) {
           usePreferencesStore.getState().setPendingGameType(null);
         }
@@ -129,18 +134,16 @@ export function usePlatformRoom(games: PlatformGameDefinition[]) {
             avatarId: prefs.avatarId,
             avatarColor: prefs.avatarColor,
           },
-          initialGameType: pendingType ?? initialDef?.gameType ?? null,
-          initialDraftConfig:
-            pendingType && initialDef
-              ? (initialDef.defaultConfig as Record<string, unknown>)
-              : null,
+          initialGameType: initialDef?.gameType ?? null,
+          initialDraftConfig: initialDef
+            ? (initialDef.defaultConfig as Record<string, unknown>)
+            : null,
         });
 
         if (cancelled || !snap) return;
-        if (snap.selectedGameType) {
-          setSelectedGameType(snap.selectedGameType);
-        }
+        setSelectedGameType(snap.selectedGameType ?? null);
         setDraftConfig(snap.draftConfig ?? null);
+        setGameWheel(snap.gameWheel ?? null);
         setPlayerCosmetics(snap.playerCosmetics ?? {});
         setChatMessages(snap.chatMessages ?? []);
       } catch {
@@ -157,8 +160,9 @@ export function usePlatformRoom(games: PlatformGameDefinition[]) {
         })
         .then((snap) => {
           if (!cancelled && snap) {
-            if (snap.selectedGameType) setSelectedGameType(snap.selectedGameType);
+            setSelectedGameType(snap.selectedGameType ?? null);
             setDraftConfig(snap.draftConfig ?? null);
+            setGameWheel(snap.gameWheel ?? null);
             setPlayerCosmetics(snap.playerCosmetics ?? {});
             setChatMessages(snap.chatMessages ?? []);
           }
@@ -216,9 +220,26 @@ export function usePlatformRoom(games: PlatformGameDefinition[]) {
     }
   }, []);
 
+  const updateWheelState = useCallback(
+    async (isOpen: boolean, candidateGameTypes: string[]) => {
+      if (!lobbyId || !clientRef.current) return null;
+      return await clientRef.current.updateWheelState(lobbyId, isOpen, candidateGameTypes);
+    },
+    [lobbyId],
+  );
+
+  const spinWheel = useCallback(
+    async (candidateGameTypes: string[]) => {
+      if (!lobbyId || !clientRef.current) return null;
+      return await clientRef.current.spinGameWheel(lobbyId, candidateGameTypes);
+    },
+    [lobbyId],
+  );
+
   return {
     selectedGameType,
     draftConfig,
+    gameWheel,
     playerCosmetics,
     chatMessages,
     unreadChatCount,
@@ -228,5 +249,7 @@ export function usePlatformRoom(games: PlatformGameDefinition[]) {
     sendChat,
     sendReaction,
     openMobileChat,
+    updateWheelState,
+    spinWheel,
   };
 }

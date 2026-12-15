@@ -37,4 +37,10 @@ public interface IPlatformRoomStore
         int maxMessages,
         TimeSpan ttl,
         CancellationToken ct = default);
+
+    Task<PlatformGameWheelState> SetWheelStateAsync(
+        Guid lobbyId,
+        PlatformGameWheelState wheel,
+        TimeSpan ttl,
+        CancellationToken ct = default);
 }

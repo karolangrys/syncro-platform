@@ -51,12 +51,23 @@ export interface LobbyReactionEvent {
   sentAtUtc: string;
 }
 
+export interface PlatformGameWheelState {
+  isOpen: boolean;
+  candidateGameTypes: string[];
+  spinId: string | null;
+  spinStartedAtUtc: string | null;
+  spinDurationMs: number;
+  winnerGameType: string | null;
+  targetRotationDeg: number;
+}
+
 export interface PlatformRoomSnapshot {
   lobbyId: string;
   selectedGameType: string | null;
   draftConfig: Record<string, unknown> | null;
   playerCosmetics: Record<string, PlayerCosmetics>;
   chatMessages: LobbyChatMessage[];
+  gameWheel?: PlatformGameWheelState | null;
 }
 
 export interface PlatformInvitePreview {
