@@ -175,6 +175,14 @@ export function LobbyRoomScreen({
     };
   }, [currentGameDef, room.draftConfig]);
 
+  const configValidationError = useMemo(
+    () =>
+      currentGameDef?.validateConfig
+        ? currentGameDef.validateConfig(mergedConfig, locale)
+        : null,
+    [currentGameDef, mergedConfig, locale],
+  );
+
   const inviteUrl = useMemo(() => {
     if (typeof window === "undefined" || !syncro.inviteCode) return "";
     return `${window.location.origin}/join/${syncro.inviteCode}`;
@@ -208,7 +216,7 @@ export function LobbyRoomScreen({
   };
 
   const handleStartGame = async () => {
-    if (!currentGameDef) return;
+    if (!currentGameDef || configValidationError) return;
     syncro.clearFinishedResult();
     await syncro.startGame(currentGameDef.gameType, JSON.stringify(mergedConfig));
   };
@@ -497,8 +505,9 @@ export function LobbyRoomScreen({
                 <div className="flex flex-col gap-3 pt-2 sm:flex-row">
                   <button
                     type="button"
+                    disabled={!playerCountValid || Boolean(configValidationError)}
                     onClick={handleStartGame}
-                    className="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-indigo-600 px-5 py-3.5 text-base font-bold text-white shadow-lg shadow-indigo-600/25 hover:bg-indigo-500"
+                    className="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-indigo-600 px-5 py-3.5 text-base font-bold text-white shadow-lg shadow-indigo-600/25 hover:bg-indigo-500 disabled:opacity-40"
                   >
                     <RefreshCw className="h-5 w-5" />
                     {pt(locale, "playAgainBtn")}
@@ -507,7 +516,6 @@ export function LobbyRoomScreen({
                     type="button"
                     onClick={() => {
                       syncro.clearFinishedResult();
-                      setGamePickerOpen(true);
                     }}
                     className="flex flex-1 items-center justify-center gap-2 rounded-2xl border border-slate-700 bg-slate-800 px-5 py-3.5 text-base font-bold text-slate-100 hover:bg-slate-700"
                   >
@@ -686,7 +694,7 @@ export function LobbyRoomScreen({
                     {isHost && (
                       <button
                         type="button"
-                        disabled={!playerCountValid}
+                        disabled={!playerCountValid || Boolean(configValidationError)}
                         onClick={handleStartGame}
                         className="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-indigo-600 px-6 py-3.5 text-base font-extrabold text-white shadow-lg shadow-indigo-600/25 transition hover:bg-indigo-500 disabled:opacity-40"
                       >
@@ -695,6 +703,12 @@ export function LobbyRoomScreen({
                       </button>
                     )}
                   </div>
+
+                  {configValidationError && (
+                    <p className="mt-2.5 text-center text-xs font-semibold text-rose-300">
+                      {configValidationError}
+                    </p>
+                  )}
 
                   {!playerCountValid && (
                     <p className="mt-2.5 text-center text-xs text-amber-300">

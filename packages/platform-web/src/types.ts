@@ -136,6 +136,7 @@ export interface PlatformGameDefinition<
   translations: Record<PlatformLocale, PlatformGameTranslation>;
   Component: React.ComponentType<PlatformGameComponentProps<TPublic, TPrivate, TConfig>>;
   ConfigPanel?: React.ComponentType<PlatformGameConfigProps<TConfig>>;
+  validateConfig?: (config: TConfig, locale: PlatformLocale) => string | null;
   extractLeaderboard?: (publicState: TPublic) => PlatformLeaderboardItem[];
 }
 
